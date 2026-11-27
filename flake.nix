@@ -20,7 +20,7 @@
         pkgs = import nixpkgs { inherit system; };
 
         pkgDesc = (pkgs.lib.importTOML ./Cargo.toml).package;
-        patreonServicePkg = pkgs.rustPlatform.buildRustPackage {
+        premiumServicePkg = pkgs.rustPlatform.buildRustPackage {
           pname = pkgDesc.name;
           version = pkgDesc.version;
           meta.mainProgram = pkgDesc.name;
@@ -34,7 +34,7 @@
       in
       tts-utils.mkTTSModule {
         inherit pkgs;
-        package = patreonServicePkg;
+        package = premiumServicePkg;
         extraDockerContents = [ pkgs.dockerTools.caCertificates ];
       }
     );
