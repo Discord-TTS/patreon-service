@@ -142,7 +142,7 @@ async fn main() -> Result<(), StartupError> {
             let (tx, mut rx) = tokio::sync::mpsc::channel(1);
 
             tokio::spawn(async move {
-                let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
+                let mut interval = tokio::time::interval(Duration::from_hours(1));
                 loop {
                     tokio::select!(
                         // Wait for the interval to tick...
@@ -354,7 +354,7 @@ enum FillError {
     InvalidAccessToken(#[from] InvalidHeaderValue),
 }
 
-#[derive(thiserror::Error)]
+#[derive(thiserror::Error, Debug)]
 enum StartupError {
     #[error("Initial Fill Error: {0}")]
     InitialFill(#[from] FillError),
@@ -368,10 +368,4 @@ enum StartupError {
     Toml(#[from] toml::de::Error),
     #[error("Log Level Parse Error: {0}")]
     Tracing(#[from] tracing::metadata::ParseLevelFilterError),
-}
-
-impl std::fmt::Debug for StartupError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        <Self as std::fmt::Display>::fmt(self, f)
-    }
 }
