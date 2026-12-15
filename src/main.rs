@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use arrayvec::ArrayVec;
 use axum::extract::Path;
 use reqwest::header::InvalidHeaderValue;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -71,6 +72,22 @@ async fn fetch_members() -> impl axum::response::IntoResponse {
     axum::Json(members.clone())
 }
 
+#[derive(serde::Serialize)]
+struct PaymentLink {
+    title: &'static str,
+    link: std::borrow::Cow<'static, str>,
+}
+
+async fn fetch_payment_links() -> axum::Json<ArrayVec<PaymentLink, 2>> {
+    let mut payment_links = ArrayVec::new();
+    payment_links.push(PaymentLink {
+        title: "Patreon - Higher Fees",
+        link: "https://www.patreon.com/c/Gnome_the_Bot_Maker".into(),
+    });
+
+    axum::Json(payment_links)
+}
+
 async fn refresh_members() {
     let state = STATE.get().unwrap();
     state.refresh_task.send(()).await.unwrap();
@@ -133,6 +150,7 @@ async fn main() -> Result<(), StartupError> {
 
     let app = axum::Router::new()
         .route("/members/{member_id}", axum::routing::get(fetch_member))
+        .route("/links", axum::routing::get(fetch_payment_links))
         .route("/refresh", axum::routing::post(refresh_members))
         .route("/members", axum::routing::get(fetch_members));
 
