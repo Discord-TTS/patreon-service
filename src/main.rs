@@ -15,10 +15,17 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 mod macros;
 mod patreon;
 mod serde_as_str;
+mod stripe;
 
 #[derive(serde::Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(transparent)]
 struct DiscordUserId(u64);
+
+impl std::fmt::Display for DiscordUserId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 struct AuthConfig {
@@ -48,6 +55,7 @@ struct State {
     members: std::sync::RwLock<HashMap<DiscordUserId, u8>>,
     refresh_task: tokio::sync::mpsc::Sender<()>,
     reqwest: reqwest::Client,
+    stripe: ::stripe::Client,
     config: Config,
 }
 
@@ -73,17 +81,36 @@ async fn fetch_members() -> impl axum::response::IntoResponse {
 }
 
 #[derive(serde::Serialize)]
+enum PaymentLinkKind {
+    Stripe,
+    Patreon,
+}
+
+#[derive(serde::Serialize)]
 struct PaymentLink {
     title: &'static str,
+    kind: PaymentLinkKind,
     link: std::borrow::Cow<'static, str>,
 }
 
-async fn fetch_payment_links() -> axum::Json<ArrayVec<PaymentLink, 2>> {
+async fn fetch_links(Path(user_id): Path<DiscordUserId>) -> axum::Json<ArrayVec<PaymentLink, 2>> {
+    let state = STATE.get().unwrap();
+
     let mut payment_links = ArrayVec::new();
     payment_links.push(PaymentLink {
         title: "Patreon - Higher Fees",
+        kind: PaymentLinkKind::Patreon,
         link: "https://www.patreon.com/c/Gnome_the_Bot_Maker".into(),
     });
+
+    match stripe::create_payment_link(&state.stripe, user_id).await {
+        Ok(link) => payment_links.push(PaymentLink {
+            title: "Stripe - More Customisation",
+            kind: PaymentLinkKind::Stripe,
+            link: link.into(),
+        }),
+        Err(err) => tracing::error!("Failed to create payment link: {err:?}"),
+    }
 
     axum::Json(payment_links)
 }
@@ -116,6 +143,7 @@ async fn main() -> Result<(), StartupError> {
         config,
         reqwest,
         members: std::sync::RwLock::new(HashMap::new()),
+        stripe: ::stripe::Client::new(""),
         refresh_task: {
             let (tx, mut rx) = tokio::sync::mpsc::channel(1);
 
@@ -146,11 +174,11 @@ async fn main() -> Result<(), StartupError> {
 
     STATE.set(state).is_err().then(|| unreachable!());
 
-    fill_members().await?;
+    // fill_members().await?;
 
     let app = axum::Router::new()
         .route("/members/{member_id}", axum::routing::get(fetch_member))
-        .route("/links", axum::routing::get(fetch_payment_links))
+        .route("/links/{member_id}", axum::routing::get(fetch_links))
         .route("/refresh", axum::routing::post(refresh_members))
         .route("/members", axum::routing::get(fetch_members));
 
