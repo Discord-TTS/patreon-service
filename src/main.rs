@@ -52,7 +52,7 @@ struct Config {
 }
 
 struct State {
-    members: std::sync::RwLock<HashMap<DiscordUserId, u8>>,
+    members: std::sync::RwLock<HashMap<DiscordUserId, std::num::Saturating<u8>>>,
     refresh_task: tokio::sync::mpsc::Sender<()>,
     reqwest: reqwest::Client,
     stripe: ::stripe::Client,
@@ -199,11 +199,20 @@ async fn fill_members() -> Result<usize, FillError> {
         HashMap::with_capacity(members.len())
     };
 
-    patreon::retrieve_patreon_members(&state.reqwest, &state.config, &mut members).await?;
+    let (patreon_members, stripe_members) = tokio::try_join!(
+        patreon::retrieve_patreon_members(&state.reqwest, &state.config),
+        stripe::retrieve_stripe_members(&state.stripe)
+    )?;
 
-    let preset_members = state.config.preset_members.iter();
-    members.extend(preset_members.map(|id| (*id, u8::MAX)));
-    members.shrink_to_fit();
+    for member in &state.config.preset_members {
+        members.insert(*member, std::num::Saturating(u8::MAX));
+    }
+
+    for new_members in [patreon_members, stripe_members] {
+        for (member, guild_count) in new_members {
+            *members.entry(member).or_default() += guild_count;
+        }
+    }
 
     let len = members.len();
     *state.members.write().expect("poison") = members;
@@ -222,6 +231,8 @@ enum FillError {
     Toml(#[from] toml::ser::Error),
     #[error("Config Write Error: {0}")]
     IoWrite(#[from] std::io::Error),
+    #[error("Stripe Error: {0}")]
+    StripeError(#[from] ::stripe::StripeError),
     #[error("{0}")]
     InvalidAccessToken(#[from] InvalidHeaderValue),
 }

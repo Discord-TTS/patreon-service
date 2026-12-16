@@ -1,4 +1,4 @@
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 use aformat::{aformat, astr, ArrayString};
 use axum::http::{HeaderMap, HeaderValue};
@@ -100,10 +100,9 @@ async fn handle_rate_limit(resp: reqwest::Response) -> Result<(), FillError> {
 }
 
 pub async fn retrieve_patreon_members(
-    reqwest: &reqwest::Client,
-    config: &Config,
-    members: &mut HashMap<DiscordUserId, u8>,
-) -> Result<(), FillError> {
+    reqwest: &'static reqwest::Client,
+    config: &'static Config,
+) -> Result<Vec<(DiscordUserId, u8)>, FillError> {
     let mut auth_config = config.auth.read().unwrap().clone();
     let mut url = reqwest::Url::parse(&aformat!(
         "{}/campaigns/{}/members",
@@ -120,6 +119,7 @@ pub async fn retrieve_patreon_members(
     let mut next_cursor = Some(ArrayString::new());
     let mut headers = headers_from_token(&auth_config.access_token)?;
 
+    let mut members = Vec::new();
     while let Some(cursor) = next_cursor {
         let resp = loop {
             let mut url = url.clone();
@@ -156,5 +156,5 @@ pub async fn retrieve_patreon_members(
             .and_then(|cursors| cursors.next);
     }
 
-    Ok(())
+    Ok(members)
 }

@@ -22,6 +22,8 @@ thiserror = "2.0.12"
 async-stripe = { version = "=1.0.0-rc.10", default-features = false, features = ["rustls-tls-native", "rustls-aws-lc-rs"] }
 async-stripe-payment = { version = "=1.0.0-rc.10", default-features = false, features = ["payment_link"] }
 async-stripe-shared = { version = "=1.0.0-rc.10", default-features = false }
+async-stripe-billing = { version = "1.0.0-rc.10", default-features = false, features = ["subscription"] }
+futures-util = "0.3.34"
 
 [dependencies.reqwest]
 version = "0.13.5"

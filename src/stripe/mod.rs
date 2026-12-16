@@ -1,13 +1,15 @@
-use stripe::StripeError;
+use futures_util::{StreamExt as _, TryStreamExt};
+use stripe::{PaginationExt, StripeError};
+use stripe_billing::subscription::{ListSubscription, ListSubscriptionStatus};
 use stripe_payment::payment_link::{
     AdjustableQuantityParams, AfterCompletionConfirmationPageParams, CompletedSessionsParams,
     CreatePaymentLink, CreatePaymentLinkAfterCompletion, CreatePaymentLinkAfterCompletionType,
     CreatePaymentLinkLineItems, CreatePaymentLinkManagedPayments,
     CreatePaymentLinkSubscriptionData, RestrictionsParams,
 };
-use stripe_shared::PaymentLinkSubmitType;
+use stripe_shared::{PaymentLinkSubmitType, Subscription};
 
-use crate::DiscordUserId;
+use crate::{DiscordUserId, FillError};
 
 const MAX_USER_GUILDS: i64 = 200;
 const USER_ID_META_KEY: &str = "discord_user_id";
@@ -53,4 +55,38 @@ pub async fn create_payment_link(
     .await?;
 
     Ok(link.url)
+}
+
+pub async fn retrieve_stripe_members(
+    stripe: &'static stripe::Client,
+) -> Result<Vec<(DiscordUserId, u8)>, FillError> {
+    let members = ListSubscription::new()
+        .status(ListSubscriptionStatus::Active)
+        .paginate()
+        .stream(stripe)
+        .try_filter_map(async move |mut sub: Subscription| {
+            // Return a stream over the subscription items if the user ID key is present.
+            Ok(sub.metadata.remove(USER_ID_META_KEY).map(|user_id| {
+                let user_id = DiscordUserId(user_id.parse().unwrap());
+                sub.items
+                    .into_paginator()
+                    .stream(stripe)
+                    .map(move |item_res| item_res.map(|item| (user_id, item)))
+            }))
+        })
+        .try_flatten_unordered(None)
+        .map(|item_res| {
+            item_res.map(|(user_id, item)| {
+                if item.price.id == PRICE_ID {
+                    let quantity = u8::try_from(item.quantity.unwrap()).unwrap_or(u8::MAX);
+                    (user_id, quantity)
+                } else {
+                    (user_id, 0)
+                }
+            })
+        })
+        .try_collect()
+        .await?;
+
+    Ok(members)
 }
